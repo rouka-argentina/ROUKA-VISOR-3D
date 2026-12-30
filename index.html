@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rouka · Visor 3D escritorio</title>
+<style>
+html,body{margin:0;height:100%;background:#efece6;color:#333;font:600 13px 'Open Sans',system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+body{display:flex;flex-direction:column}
+#v{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#c{display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 6px 10px}
+#c button{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid #d8dee2;background-size:cover;cursor:pointer}
+#c button[aria-pressed=true]{border:3px solid #333}
+#c span{min-width:54px;margin-left:4px}
+#e{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+<div id="v"><div id="e">Cargando vista 3D…</div></div>
+<div id="c"></div>
+<script type="module">
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const FB='https://firebasestorage.googleapis.com/v0/b/rouka-argentina.firebasestorage.app/o/imagenes%2Fcolores%2F';
+const COLORES={Kendal:'#b8915f',Blanco:'#f2f1ec',Arcilla:'#b3a293',Gris:'#6f7072',Negro:'#232323'};
+const E=1.8,PATA=1,TRAV=30,POS_TRAV=2/3,TILE=60,VETA_HORIZONTAL=false;
+
+const v=document.getElementById('v'),msg=document.getElementById('e'),bar=document.getElementById('c');
+let R;
+try{R=new T.WebGLRenderer({antialias:true,alpha:true})}catch(x){msg.textContent='Este dispositivo no puede mostrar la vista 3D.';throw x}
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+v.appendChild(R.domElement);msg.remove();
+
+const S=new T.Scene(),cam=new T.PerspectiveCamera(30,1,1,3000);
+const sol=new T.DirectionalLight(0xffffff,1.2);sol.position.set(1,2,1.5);
+S.add(new T.HemisphereLight(0xffffff,0xb8b0a4,2.2),sol);
+
+const mat=new T.MeshLambertMaterial(),linea=new T.LineBasicMaterial({transparent:true,opacity:.25});
+function placa(veta){
+  const g=new T.BoxGeometry(1,1,1),m=new T.Mesh(g,mat);
+  m.add(new T.LineSegments(new T.EdgesGeometry(g),linea));
+  m.userData={veta,base:g.attributes.position.array.slice()};
+  S.add(m);return m;
+}
+function medir(m,sx,sy,sz,x,y,z){
+  m.scale.set(sx,sy,sz);m.position.set(x,y,z);
+  const {veta,base}=m.userData,n=m.geometry.attributes.normal,uv=m.geometry.attributes.uv,s=[sx,sy,sz];
+  for(let i=0;i<uv.count;i++){
+    const p=[0,1,2].map(k=>base[i*3+k]*s[k]);
+    const cara=Math.abs(n.getX(i))>.5?0:Math.abs(n.getY(i))>.5?1:2;
+    const ejes=[0,1,2].filter(k=>k!==cara);
+    const largo=ejes.includes(veta)?veta:ejes[1],ancho=ejes.find(k=>k!==largo);
+    uv.setXY(i,p[ancho]/TILE,p[largo]/TILE);
+  }
+  uv.needsUpdate=true;
+}
+const tapa=placa(0),izq=placa(1),der=placa(1),trav=placa(0);
+const negro=new T.MeshLambertMaterial({color:0x1d1d1d});
+const patas=[0,1,2,3].map(()=>{const m=new T.Mesh(new T.CylinderGeometry(1.5,1.5,PATA,16),negro);S.add(m);return m});
+
+const sc=document.createElement('canvas');sc.width=sc.height=128;
+const cx=sc.getContext('2d'),gr=cx.createRadialGradient(64,64,10,64,64,64);
+gr.addColorStop(0,'rgba(0,0,0,.28)');gr.addColorStop(1,'rgba(0,0,0,0)');
+cx.fillStyle=gr;cx.fillRect(0,0,128,128);
+const sombra=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:new T.CanvasTexture(sc),transparent:true,depthWrite:false}));
+sombra.rotation.x=-Math.PI/2;S.add(sombra);
+
+let meta={a:75,l:120,p:50},act={...meta},max=[120,180,100],yaw=-.6,color='Kendal',cuadro=0,antes=0;
+const rapido=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+function armar(){
+  const {a,l,p}=act,h=a-E,lado=l/2-E/2;
+  medir(tapa,l,E,p,0,PATA+a-E/2,0);
+  medir(izq,E,h,p,-lado,PATA+h/2,0);
+  medir(der,E,h,p,lado,PATA+h/2,0);
+  medir(trav,l-2*E,TRAV,E,0,PATA+h-TRAV/2,p/2-p*POS_TRAV-E/2);
+  patas.forEach((m,i)=>m.position.set(i%2?lado:-lado,PATA/2,(i<2?1:-1)*(p/2-4)));
+  sombra.scale.set(l*1.35,p*1.8,1);
+}
+function mirar(){
+  const radio=.6*Math.hypot(max[1],max[0],max[2])/2+.4*Math.hypot(act.l,act.a,act.p)/2;
+  const d=radio*.95/Math.sin(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),y=act.a/2,el=.38;
+  cam.position.set(Math.sin(yaw)*Math.cos(el)*d,y+Math.sin(el)*d,Math.cos(yaw)*Math.cos(el)*d);
+  cam.lookAt(0,y,0);
+}
+function tick(t){
+  cuadro=0;
+  const k=rapido?1:1-Math.exp(-Math.min(t-antes,50)/90);antes=t;
+  let falta=false;
+  for(const n in meta){
+    act[n]+=(meta[n]-act[n])*k;
+    if(Math.abs(meta[n]-act[n])<.05)act[n]=meta[n];else falta=true;
+  }
+  armar();mirar();R.render(S,cam);
+  if(falta)pedir();
+}
+function pedir(){if(!cuadro)cuadro=requestAnimationFrame(tick)}
+
+const cargador=new T.TextureLoader(),cache={};
+function pintar(c){
+  color=c;
+  const aplicar=()=>{
+    if(color!==c)return;
+    const tx=cache[c];
+    mat.map=tx||null;mat.color.set(tx?'#ffffff':COLORES[c]);mat.needsUpdate=true;
+    linea.color.set(c==='Negro'?0xffffff:0x000000);pedir();
+  };
+  if(c in cache)aplicar();
+  else{
+    aplicar();
+    cargador.load(FB+c+'.webp?alt=media',tx=>{
+      tx.colorSpace=T.SRGBColorSpace;
+      tx.wrapS=tx.wrapT=T.MirroredRepeatWrapping;
+      if(VETA_HORIZONTAL){tx.center.set(.5,.5);tx.rotation=Math.PI/2}
+      cache[c]=tx;aplicar();
+    },undefined,()=>{cache[c]=null});
+  }
+  [...bar.querySelectorAll('button')].forEach(b=>b.setAttribute('aria-pressed',b.ariaLabel===c));
+  bar.querySelector('span').textContent=c;
+}
+for(const c in COLORES){
+  const b=document.createElement('button');
+  b.type='button';b.setAttribute('aria-label',c);b.ariaLabel=c;
+  b.style.backgroundColor=COLORES[c];b.style.backgroundImage=`url(${FB}${c}.webp?alt=media)`;
+  b.onclick=()=>{pintar(c);parent.postMessage({t:'rk3d-color',c},'*')};
+  bar.appendChild(b);
+}
+bar.appendChild(document.createElement('span'));
+
+let x=null;
+const cv=R.domElement;
+cv.onpointerdown=e=>{x=e.clientX;cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(x===null)return;yaw-=(e.clientX-x)*.01;x=e.clientX;pedir()};
+cv.onpointerup=cv.onpointercancel=()=>{x=null};
+
+addEventListener('message',e=>{
+  const d=e.data;
+  if(e.source!==parent||!d||d.t!=='rk3d')return;
+  meta={a:+d.a||meta.a,l:+d.l||meta.l,p:+d.p||meta.p};
+  if(d.m)max=d.m;
+  const c=Object.keys(COLORES).find(n=>d.c&&d.c.startsWith(n));
+  if(c&&c!==color)pintar(c);
+  pedir();
+});
+new ResizeObserver(()=>{
+  const w=v.clientWidth,h=v.clientHeight;
+  if(!w||!h)return;
+  R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();pedir();
+}).observe(v);
+
+pintar(color);
+parent.postMessage({t:'rk3d-ready'},'*');
+</script>
+</body>
+</html>
