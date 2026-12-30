@@ -9,16 +9,11 @@ html,body{margin:0;height:100%;background:#efece6;color:#333;font:600 13px 'Open
 body{display:flex;flex-direction:column}
 #v{flex:1;min-height:0;position:relative}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
-#c{display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 6px 10px}
-#c button{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid #d8dee2;background-size:cover;cursor:pointer}
-#c button[aria-pressed=true]{border:3px solid #333}
-#c span{min-width:54px;margin-left:4px}
 #e{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 </style>
 </head>
 <body>
 <div id="v"><div id="e">Cargando vista 3D…</div></div>
-<div id="c"></div>
 <script type="module">
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
@@ -26,7 +21,7 @@ const FB='https://firebasestorage.googleapis.com/v0/b/rouka-argentina.firebasest
 const COLORES={Kendal:'#b8915f',Blanco:'#f2f1ec',Arcilla:'#b3a293',Gris:'#6f7072',Negro:'#232323'};
 const E=1.8,PATA=1,TRAV=30,POS_TRAV=2/3,TILE=60,VETA_HORIZONTAL=false;
 
-const v=document.getElementById('v'),msg=document.getElementById('e'),bar=document.getElementById('c');
+const v=document.getElementById('v'),msg=document.getElementById('e');
 let R;
 try{R=new T.WebGLRenderer({antialias:true,alpha:true})}catch(x){msg.textContent='Este dispositivo no puede mostrar la vista 3D.';throw x}
 R.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -80,7 +75,7 @@ function armar(){
 }
 function mirar(){
   const radio=.6*Math.hypot(max[1],max[0],max[2])/2+.4*Math.hypot(act.l,act.a,act.p)/2;
-  const d=radio*.95/Math.sin(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),y=act.a/2,el=.38;
+  const d=radio*.85/Math.sin(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),y=act.a/2,el=.38;
   cam.position.set(Math.sin(yaw)*Math.cos(el)*d,y+Math.sin(el)*d,Math.cos(yaw)*Math.cos(el)*d);
   cam.lookAt(0,y,0);
 }
@@ -109,24 +104,15 @@ function pintar(c){
   if(c in cache)aplicar();
   else{
     aplicar();
-    cargador.load(FB+c+'.webp?alt=media',tx=>{
+    const listo=tx=>{
       tx.colorSpace=T.SRGBColorSpace;
       tx.wrapS=tx.wrapT=T.MirroredRepeatWrapping;
       if(VETA_HORIZONTAL){tx.center.set(.5,.5);tx.rotation=Math.PI/2}
       cache[c]=tx;aplicar();
-    },undefined,()=>{cache[c]=null});
+    };
+    cargador.load('colores/'+c+'.webp',listo,undefined,()=>cargador.load(FB+c+'.webp?alt=media',listo,undefined,()=>{cache[c]=null}));
   }
-  [...bar.querySelectorAll('button')].forEach(b=>b.setAttribute('aria-pressed',b.ariaLabel===c));
-  bar.querySelector('span').textContent=c;
 }
-for(const c in COLORES){
-  const b=document.createElement('button');
-  b.type='button';b.setAttribute('aria-label',c);b.ariaLabel=c;
-  b.style.backgroundColor=COLORES[c];b.style.backgroundImage=`url(${FB}${c}.webp?alt=media)`;
-  b.onclick=()=>{pintar(c);parent.postMessage({t:'rk3d-color',c},'*')};
-  bar.appendChild(b);
-}
-bar.appendChild(document.createElement('span'));
 
 let x=null;
 const cv=R.domElement;
