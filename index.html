@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rouka · Visor 3D escritorio</title>
 <style>
-html,body{margin:0;height:100%;background:#f5f5f5;color:#111111;font:600 13px 'Open Sans',system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#f5f5f5;color:#111111;font:600 13px 'Open Sans',system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 body{display:flex;flex-direction:column}
 #v{flex:1;min-height:0;position:relative}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab;opacity:0;transition:opacity .2s}
@@ -20,6 +20,7 @@ import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.modul
 const FB='https://firebasestorage.googleapis.com/v0/b/rouka-argentina.firebasestorage.app/o/imagenes%2Fcolores%2F';
 const COLORES={Kendal:'#b8915f',Blanco:'#f2f1ec',Arcilla:'#b3a293',Gris:'#6f7072',Negro:'#232323'};
 const E=1.8,PATA=1,TRAV=30,POS_TRAV=2/3,TILE=60,VETA_HORIZONTAL=false;
+const ALTO=175,ANCHO=50,SEP=18,JUNTA=50,PISO=700,ZMAX=3;
 
 const v=document.getElementById('v'),msg=document.getElementById('e');
 let R;
@@ -54,6 +55,37 @@ const tapa=placa(0),izq=placa(1),der=placa(1),trav=placa(0);
 const negro=new T.MeshLambertMaterial({color:0x1d1d1d});
 const patas=[0,1,2,3].map(()=>{const m=new T.Mesh(new T.CylinderGeometry(1.5,1.5,PATA,16),negro);S.add(m);return m});
 
+function plano(w,h,dibujar,ancho,alto){
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  dibujar(c.getContext('2d'));
+  const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;tx.anisotropy=R.capabilities.getMaxAnisotropy();
+  const m=new T.Mesh(new T.PlaneGeometry(ancho,alto),new T.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false}));
+  S.add(m);return m;
+}
+
+const piso=plano(1024,1024,g=>{
+  const u=1024/PISO;
+  g.fillStyle='#e6e3de';g.fillRect(0,0,1024,1024);
+  g.fillStyle='#cfcac2';
+  for(let c=(PISO/2)%JUNTA;c<=PISO;c+=JUNTA){g.fillRect(c*u-1,0,2,1024);g.fillRect(0,c*u-1,1024,2)}
+  const f=g.createRadialGradient(512,512,170,512,512,512);
+  f.addColorStop(0,'#000');f.addColorStop(1,'rgba(0,0,0,0)');
+  g.globalCompositeOperation='destination-in';g.fillStyle=f;g.fillRect(0,0,1024,1024);
+},PISO,PISO);
+piso.rotation.x=-Math.PI/2;piso.position.y=-.2;piso.renderOrder=-1;
+
+const persona=plano(ANCHO*8,ALTO*8,g=>{
+  g.scale(8,8);g.fillStyle=g.strokeStyle='#b9b5af';g.lineCap='round';
+  g.beginPath();g.ellipse(25,12,10,12,0,0,7);g.fill();
+  g.fillRect(21,21,8,10);
+  g.beginPath();g.moveTo(8,38);g.bezierCurveTo(8,31,13,28,21,28);g.lineTo(29,28);g.bezierCurveTo(37,28,42,31,42,38);
+  g.lineTo(37,88);g.quadraticCurveTo(37,94,31,94);g.lineTo(19,94);g.quadraticCurveTo(13,94,13,88);g.closePath();g.fill();
+  const trazo=(w,a,b,c,d)=>{g.lineWidth=w;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()};
+  trazo(8,12,38,5,88);trazo(8,38,38,45,88);
+  trazo(12,19,88,17,169);trazo(12,31,88,33,169);
+},ANCHO,ALTO);
+persona.geometry.translate(0,ALTO/2,0);
+
 const sc=document.createElement('canvas');sc.width=sc.height=128;
 const cx=sc.getContext('2d'),gr=cx.createRadialGradient(64,64,10,64,64,64);
 gr.addColorStop(0,'rgba(0,0,0,.28)');gr.addColorStop(1,'rgba(0,0,0,0)');
@@ -61,7 +93,8 @@ cx.fillStyle=gr;cx.fillRect(0,0,128,128);
 const sombra=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:new T.CanvasTexture(sc),transparent:true,depthWrite:false}));
 sombra.rotation.x=-Math.PI/2;S.add(sombra);
 
-let meta={a:75,l:120,p:50},act={...meta},max=[120,180,100],yaw=-.6,color=null,cuadro=0,antes=0;
+let meta={a:75,l:120,p:50},act={...meta},yaw=-.6,color=null,cuadro=0,antes=0;
+let W=0,H=0,z=1,fx=0,fy=0,volver=false;
 const rapido=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 function armar(){
@@ -74,10 +107,16 @@ function armar(){
   sombra.scale.set(l*1.35,p*1.8,1);
 }
 function mirar(){
-  const radio=.6*Math.hypot(max[1],max[0],max[2])/2+.4*Math.hypot(act.l,act.a,act.p)/2;
-  const d=radio*.85/Math.sin(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),y=act.a/2,el=.38;
-  cam.position.set(Math.sin(yaw)*Math.cos(el)*d,y+Math.sin(el)*d,Math.cos(yaw)*Math.cos(el)*d);
-  cam.lookAt(0,y,0);
+  const c=Math.cos(yaw),s=Math.sin(yaw),{l,p}=act;
+  const lado=(Math.abs(c)*l+Math.abs(s)*p)/2+SEP+ANCHO/2;
+  persona.position.set(c*lado,0,-s*lado);persona.rotation.y=yaw;
+  const t=Math.tan(cam.fov*Math.PI/360),ancho=Math.hypot(l,p)+SEP+ANCHO;
+  const d=Math.max(ALTO*1.22,ancho*1.12/cam.aspect)/2/t+p/4;
+  const m=(SEP+ANCHO)/2,mx=c*m,mz=-s*m,y=ALTO*.46,el=.24;
+  cam.position.set(mx+s*Math.cos(el)*d,y+Math.sin(el)*d,mz+c*Math.cos(el)*d);
+  cam.lookAt(mx,y,mz);
+  const q=1-1/z;
+  if(z>1)cam.setViewOffset(W,H,fx*q,fy*q,W/z,H/z);else cam.clearViewOffset();
 }
 function tick(t){
   cuadro=0;
@@ -86,6 +125,10 @@ function tick(t){
   for(const n in meta){
     act[n]+=(meta[n]-act[n])*k;
     if(Math.abs(meta[n]-act[n])<.05)act[n]=meta[n];else falta=true;
+  }
+  if(volver){
+    z+=(1-z)*k;
+    if(z<1.005){z=1;volver=false}else falta=true;
   }
   armar();mirar();R.render(S,cam);
   if(falta)pedir();
@@ -113,17 +156,64 @@ function pintar(c){
   }
 }
 
-let x=null;
-const cv=R.domElement;
-cv.onpointerdown=e=>{x=e.clientX;cv.setPointerCapture(e.pointerId)};
-cv.onpointermove=e=>{if(x===null)return;yaw-=(e.clientX-x)*.01;x=e.clientX;pedir()};
-cv.onpointerup=cv.onpointercancel=()=>{x=null};
+const cv=R.domElement,dedos=new Map();
+let x=null,gesto=null,espera=0;
+const donde=(a,b)=>{const r=cv.getBoundingClientRect();return{x:(a.clientX+b.clientX)/2-r.left,y:(a.clientY+b.clientY)/2-r.top}};
+const par=()=>{const [a,b]=[...dedos.values()];return{...donde(a,b),d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1}};
+function tomar(m){
+  const q=1-1/z;
+  volver=false;
+  return{z,d:m.d,px:fx*q+m.x/z,py:fy*q+m.y/z};
+}
+function acercar(g,m,nz){
+  z=Math.min(ZMAX,Math.max(1,nz));
+  const q=1-1/z;
+  if(q){
+    fx=Math.min(W*q,Math.max(0,g.px-m.x/z))/q;
+    fy=Math.min(H*q,Math.max(0,g.py-m.y/z))/q;
+  }
+  pedir();
+}
+function soltar(){gesto=null;volver=true;pedir()}
+
+cv.onpointerdown=e=>{
+  dedos.set(e.pointerId,e);cv.setPointerCapture(e.pointerId);
+  if(dedos.size===1)x=e.clientX;
+  else if(dedos.size===2){x=null;gesto=tomar(par())}
+};
+cv.onpointermove=e=>{
+  if(!dedos.has(e.pointerId))return;
+  dedos.set(e.pointerId,e);
+  if(gesto&&dedos.size>1){const m=par();acercar(gesto,m,gesto.z*m.d/gesto.d)}
+  else if(x!==null){yaw-=(e.clientX-x)*.01;x=e.clientX;pedir()}
+};
+cv.onpointerup=cv.onpointercancel=e=>{
+  dedos.delete(e.pointerId);x=null;
+  if(gesto&&dedos.size<2)soltar();
+};
+const frenar=e=>{if(e.touches.length>1)e.preventDefault()};
+cv.addEventListener('touchstart',frenar,{passive:false});
+cv.addEventListener('touchmove',frenar,{passive:false});
+cv.addEventListener('wheel',e=>{
+  if(!e.ctrlKey)return;
+  e.preventDefault();
+  const m=donde(e,e);
+  acercar(tomar(m),m,z*Math.exp(-Math.max(-30,Math.min(30,e.deltaY))*.012));
+  clearTimeout(espera);espera=setTimeout(soltar,600);
+},{passive:false});
+let z0=1;
+cv.addEventListener('gesturestart',e=>{e.preventDefault();z0=z});
+cv.addEventListener('gesturechange',e=>{
+  e.preventDefault();
+  if(dedos.size)return;
+  const m=donde(e,e);acercar(tomar(m),m,z0*e.scale);
+});
+cv.addEventListener('gestureend',e=>{e.preventDefault();if(!dedos.size)soltar()});
 
 addEventListener('message',e=>{
   const d=e.data;
   if(e.source!==parent||!d||d.t!=='rk3d')return;
   meta={a:+d.a||meta.a,l:+d.l||meta.l,p:+d.p||meta.p};
-  if(d.m)max=d.m;
   const c=Object.keys(COLORES).find(n=>d.c&&d.c.startsWith(n))||color||'Kendal';
   if(c!==color)pintar(c);
   pedir();
@@ -131,6 +221,7 @@ addEventListener('message',e=>{
 new ResizeObserver(()=>{
   const w=v.clientWidth,h=v.clientHeight;
   if(!w||!h)return;
+  W=w;H=h;z=1;volver=false;
   R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();pedir();
 }).observe(v);
 
