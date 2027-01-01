@@ -20,7 +20,7 @@ import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.modul
 const FB='https://firebasestorage.googleapis.com/v0/b/rouka-argentina.firebasestorage.app/o/imagenes%2Fcolores%2F';
 const COLORES={Kendal:'#b8915f',Blanco:'#f2f1ec',Arcilla:'#b3a293',Gris:'#6f7072',Negro:'#232323'};
 const E=1.8,PATA=1,TRAV=30,POS_TRAV=2/3,TILE=60,VETA_HORIZONTAL=false;
-const ALTO=175,ANCHO=50,SEP=18,JUNTA=50,PISO=700,ZMAX=3;
+const ALTO=175,ANCHO=58,SEP=18,JUNTA=50,PISO=700,ZMAX=3;
 
 const v=document.getElementById('v'),msg=document.getElementById('e');
 let R;
@@ -28,7 +28,7 @@ try{R=new T.WebGLRenderer({antialias:true,alpha:true})}catch(x){msg.textContent=
 R.setPixelRatio(Math.min(devicePixelRatio,2));
 v.appendChild(R.domElement);msg.remove();
 
-const S=new T.Scene(),cam=new T.PerspectiveCamera(30,1,1,3000);
+const S=new T.Scene(),cam=new T.PerspectiveCamera(26,1,1,3000);
 const sol=new T.DirectionalLight(0xffffff,1.2);sol.position.set(1,2,1.5);
 S.add(new T.HemisphereLight(0xffffff,0xb8b0a4,2.2),sol);
 
@@ -74,17 +74,50 @@ const piso=plano(1024,1024,g=>{
 },PISO,PISO);
 piso.rotation.x=-Math.PI/2;piso.position.y=-.2;piso.renderOrder=-1;
 
-const persona=plano(ANCHO*8,ALTO*8,g=>{
-  g.scale(8,8);g.fillStyle=g.strokeStyle='#b9b5af';g.lineCap='round';
-  g.beginPath();g.ellipse(25,12,10,12,0,0,7);g.fill();
-  g.fillRect(21,21,8,10);
-  g.beginPath();g.moveTo(8,38);g.bezierCurveTo(8,31,13,28,21,28);g.lineTo(29,28);g.bezierCurveTo(37,28,42,31,42,38);
-  g.lineTo(37,88);g.quadraticCurveTo(37,94,31,94);g.lineTo(19,94);g.quadraticCurveTo(13,94,13,88);g.closePath();g.fill();
-  const trazo=(w,a,b,c,d)=>{g.lineWidth=w;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()};
-  trazo(8,12,38,5,88);trazo(8,38,38,45,88);
-  trazo(12,19,88,17,169);trazo(12,31,88,33,169);
-},ANCHO,ALTO);
-persona.geometry.translate(0,ALTO/2,0);
+const piel=new T.MeshLambertMaterial({color:0xbcb4aa,transparent:true}),fondo=new T.MeshBasicMaterial({colorWrite:false,transparent:true});
+const persona=new T.Group();S.add(persona);
+const V=(x,y,z)=>new T.Vector3(x,y,z);
+function parte(g,x,y,z){
+  const m=new T.Mesh(g,piel),f=new T.Mesh(g,fondo);
+  m.position.set(x,y,z);m.renderOrder=2;f.renderOrder=1;m.add(f);persona.add(m);return m;
+}
+const bola=(x,y,z,a,b,c)=>parte(new T.SphereGeometry(1,28,20),x,y,z).scale.set(a,b,c);
+function tramo(a,b,ra,rb){
+  const d=b.clone().sub(a),L=d.length(),p=[];
+  for(let i=0;i<=8;i++){const t=(i/8-1)*Math.PI/2;p.push(new T.Vector2(Math.cos(t)*ra,Math.sin(t)*ra))}
+  for(let i=0;i<=8;i++){const t=i/8*Math.PI/2;p.push(new T.Vector2(Math.cos(t)*rb,L+Math.sin(t)*rb))}
+  parte(new T.LatheGeometry(p,24),a.x,a.y,a.z).quaternion.setFromUnitVectors(V(0,1,0),d.normalize());
+}
+function tronco(puntos){
+  const c=new T.SplineCurve(puntos.map(([r,y])=>new T.Vector2(r,y)));
+  parte(new T.LatheGeometry(c.getPoints(60),32),0,0,0).scale.z=.62;
+}
+tronco([[0,111],[9,111.5],[12,116],[13.5,126],[16.5,136],[16,142],[11,146.5],[5,149],[0,149.5]]);
+tronco([[0,83],[8,84.5],[13.5,90],[14.2,97],[12,106],[11,110],[0,110.5]]);
+tramo(V(0,147,0),V(0,155,.5),4.6,4.4);
+bola(0,163.5,.6,7.8,11.5,9);
+for(const k of [-1,1]){
+  bola(k*17,140,0,5.4,5.8,5.4);
+  tramo(V(k*19,138,0),V(k*22.5,113,-.5),4.7,3.5);
+  tramo(V(k*22.8,110,-.3),V(k*25,87,1.5),3.7,2.4);
+  bola(k*25.6,79.5,2,2.4,7.2,3.8);
+  tramo(V(k*7.6,88,0),V(k*9.4,51,0),7.4,4.8);
+  tramo(V(k*9.5,47,0),V(k*10.5,9,-.8),5,3);
+  bola(k*11,3.6,4,4.4,3.6,10);
+}
+
+const trazoMat=new T.MeshBasicMaterial({color:0x666666,transparent:true});
+const cota=new T.Group();S.add(cota);
+for(const [w,h,y] of [[.7,ALTO,ALTO/2],[9,.7,.35],[9,.7,ALTO-.35]]){
+  const m=new T.Mesh(new T.PlaneGeometry(w,h),trazoMat);m.position.y=y;m.renderOrder=3;cota.add(m);
+}
+const rc=document.createElement('canvas');rc.width=192;rc.height=72;
+const rg=rc.getContext('2d');
+rg.fillStyle='#ffffff';rg.strokeStyle='#dfdfdf';rg.lineWidth=3;rg.beginPath();rg.roundRect?rg.roundRect(2,2,188,68,34):rg.rect(2,2,188,68);rg.fill();rg.stroke();
+rg.fillStyle='#111111';rg.font="700 36px 'Open Sans',system-ui,sans-serif";rg.textAlign='center';rg.textBaseline='middle';rg.fillText(ALTO+' cm',96,38);
+const rt=new T.CanvasTexture(rc);rt.colorSpace=T.SRGBColorSpace;
+const rotulo=new T.Sprite(new T.SpriteMaterial({map:rt,sizeAttenuation:false,depthTest:false}));
+rotulo.position.y=ALTO+11;rotulo.renderOrder=4;cota.add(rotulo);
 
 const sc=document.createElement('canvas');sc.width=sc.height=128;
 const cx=sc.getContext('2d'),gr=cx.createRadialGradient(64,64,10,64,64,64);
@@ -93,7 +126,7 @@ cx.fillStyle=gr;cx.fillRect(0,0,128,128);
 const sombra=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:new T.CanvasTexture(sc),transparent:true,depthWrite:false}));
 sombra.rotation.x=-Math.PI/2;S.add(sombra);
 
-let meta={a:75,l:120,p:50},act={...meta},yaw=-.6,color=null,cuadro=0,antes=0;
+let meta={a:75,l:120,p:50},act={...meta},yaw=.45,color=null,cuadro=0,antes=0;
 let W=0,H=0,z=1,fx=0,fy=0,volver=false;
 const rapido=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -106,15 +139,35 @@ function armar(){
   patas.forEach((m,i)=>m.position.set(i%2?lado:-lado,PATA/2,(i<2?1:-1)*(p/2-4)));
   sombra.scale.set(l*1.35,p*1.8,1);
 }
+const limitar=n=>Math.min(1,Math.max(0,n));
+function distancia(y,el,tx){
+  const {a,l,p}=act,t=Math.tan(cam.fov*Math.PI/360),ce=Math.cos(el),se=Math.sin(el),pts=[];
+  for(const [x0,x1,h,z] of [[-l/2,l/2,a,p/2],[l/2+SEP,l/2+SEP+ANCHO+8,ALTO+20,13]])
+    for(const x of [x0,x1])for(const j of [0,h])for(const k of [-z,z])pts.push([x-tx,j-y,k]);
+  let d=0;
+  for(let g=0;g<24;g++){
+    const c=Math.cos(g*Math.PI/12),s=Math.sin(g*Math.PI/12);
+    for(const [x,j,k] of pts){
+      const h=x*s+k*c,der=x*c-k*s,arr=j*ce-h*se;
+      d=Math.max(d,h*ce+j*se+Math.max(Math.abs(der)/t/cam.aspect,Math.abs(arr)/t));
+    }
+  }
+  return d*1.04;
+}
 function mirar(){
   const c=Math.cos(yaw),s=Math.sin(yaw),{l,p}=act;
-  const lado=(Math.abs(c)*l+Math.abs(s)*p)/2+SEP+ANCHO/2;
-  persona.position.set(c*lado,0,-s*lado);persona.rotation.y=yaw;
-  const t=Math.tan(cam.fov*Math.PI/360),ancho=Math.hypot(l,p)+SEP+ANCHO;
-  const d=Math.max(ALTO*1.22,ancho*1.12/cam.aspect)/2/t+p/4;
-  const m=(SEP+ANCHO)/2,mx=c*m,mz=-s*m,y=ALTO*.46,el=.24;
-  cam.position.set(mx+s*Math.cos(el)*d,y+Math.sin(el)*d,mz+c*Math.cos(el)*d);
-  cam.lookAt(mx,y,mz);
+  const dx=l/2+SEP+ANCHO/2,m=(SEP+ANCHO)/2,y=ALTO*.48,el=.24;
+  persona.position.set(dx,0,0);
+  const encima=(Math.abs(c)*(l+ANCHO)+Math.abs(s)*(p+24))/2-Math.abs(c)*dx;
+  const op=1-.8*limitar((encima-14)/16)*limitar(s*dx/30);
+  piel.opacity=trazoMat.opacity=op;
+  const lado=c<0?-1:1,r=lado*(ANCHO/2+5);
+  cota.position.set(dx+c*r,0,-s*r);cota.rotation.y=yaw;
+  const alto=44/H*Math.tan(cam.fov*Math.PI/360)*.9;
+  rotulo.scale.set(alto*192/72,alto,1);
+  const d=distancia(y,el,m);
+  cam.position.set(m+s*Math.cos(el)*d,y+Math.sin(el)*d,c*Math.cos(el)*d);
+  cam.lookAt(m,y,0);
   const q=1-1/z;
   if(z>1)cam.setViewOffset(W,H,fx*q,fy*q,W/z,H/z);else cam.clearViewOffset();
 }
